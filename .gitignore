@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env
+.env.*
+*.pem
+*.key
+private/
+confidential/
+data/
+results/
+*.zip
+*.npz
+*.h5
+*.hdf5
+.ipynb_checkpoints/

@@ -1,0 +1,37 @@
+name: Generic relative dynamics controls
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/generic-relative-dynamics-controls.yml'
+permissions:
+  contents: read
+jobs:
+  generic-controls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install symbolic dependency
+        run: python -m pip install sympy==1.14.0
+      - name: Algebra and elementary root sensitivity
+        run: |
+          python - <<'PY'
+          import math
+          import sympy as s
+          G, ma, mb, d = s.symbols('G ma mb d', positive=True)
+          r = s.Matrix(s.symbols('r0:3'))
+          A = s.Matrix(s.symbols('A0:3'))
+          B = s.Matrix(s.symbols('B0:3'))
+          assert s.simplify((-G*mb*r/d**3+A)-(G*ma*r/d**3+B)+G*(ma+mb)*r/d**3-(A-B)) == s.zeros(3,1)
+          t = s.symbols('t')
+          q = s.Matrix([s.Function('q'+str(i))(t) for i in range(3)])
+          assert s.simplify(s.diff(q.dot(q.diff(t)),t)-q.diff(t).dot(q.diff(t))-q.dot(q.diff(t,2))) == 0
+          for eps in (1e-2,1e-4,1e-6,1e-8):
+              perturbation = eps*1e-4
+              gain = (math.sqrt(eps+perturbation)-math.sqrt(eps))/perturbation
+              assert abs(gain*2*math.sqrt(eps)-1)<1e-4
+          print('Generic algebra and root sensitivity controls passed.')
+          PY

@@ -64,13 +64,17 @@ class RadiationLimits(unittest.TestCase):
                 da=-B/a**3*(1+73/24*e*e+37/96*e**4)/(1-e*e)**3.5
                 de=-304*mu/15*e/a**4*(1+121/304*e*e)/(1-e*e)**2.5
                 return [da,de,-mu/(2*a*a)*da]
-            ref=solve_ivp(f,(0,T),[a0,e0,0.],rtol=2e-12,atol=2e-14,method='DOP853',t_eval=np.linspace(0,T,101))
+            def stop(t,z): return z[0]*(1-z[1])-8.
+            stop.terminal=True; stop.direction=-1
+            ref=solve_ivp(f,(0,T),[a0,e0,0.],rtol=2e-12,atol=2e-14,method='DOP853',t_eval=np.linspace(0,T,101),events=stop)
+            end=ref.t_events[0][0] if len(ref.t_events[0]) else T
+            print('RADIATION_DOMAIN',e0,'end',end,'stop_pericentre',8.,flush=True)
             self.assertTrue(ref.success)
             a,e,E=ref.y; balance=np.max(abs(-mu/(2*a)+E+mu/(2*a0)))
             # Alternative variable x=a^4, retaining emitted energy.
             def g(t,z):
                 x,e,E=z;a=x**.25;da,de,p=f(t,[a,e,E]);return [4*a**3*da,de,p]
-            sol=solve_ivp(g,(0,T),[a0**4,e0,0.],rtol=2e-12,atol=2e-14,method='DOP853',t_eval=ref.t)
+            sol=solve_ivp(g,(0,end),[a0**4,e0,0.],rtol=2e-12,atol=2e-14,method='DOP853',t_eval=ref.t)
             self.assertTrue(sol.success)
             err=np.max(abs(sol.y[0]**.25-a))
             if e0==0.: invariant=np.max(abs(a**4-(a0**4-4*B*ref.t)))/a0**4

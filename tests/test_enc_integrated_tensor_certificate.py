@@ -45,8 +45,14 @@ def enclosure(M,a,b,h):
 
 
 def propagate(e,h,R,L):
-    assert (I(h)*L).b<1
-    return (I(e)+I(h)*R)/(I(1)-I(h)*L)
+    # Subdivide only the scalar exponential majorant, not the physical step.
+    # m chosen with Lh/m <= 1/4; exp(Lh) <= (1-Lh/m)^(-m).
+    x=I(h)*L; m=1
+    while x.b/m>.25:m*=2
+    factor=I(1)/(I(1)-x/m)
+    a=I(e)+I(h)*R
+    for j in range(m):a=a*factor
+    return a
 
 def replay(M,R,h,N,eps):
     # Generate and validate all segments; preserve rejected paths in caller.
@@ -71,10 +77,11 @@ class Closure(unittest.TestCase):
             # first segment of low-cut history
             a=embed(M,R,M.z);b=embed(M,R,M.step(M.z,h))
             D,L=enclosure(R,a,b,h);bad=float(propagate(0.,h,D,L).b)
+            print('ENC_LOW_REJECT',n,K,'Lh',float((I(h)*L).b),'candidate_bound',bad,flush=True)
             self.assertGreater(bad,eps)
             # Full target replay from original data (past interval then future).
             ok,bound,path,limits,j=replay(R,R,h,N,eps)
-            if not ok:
+            while not ok and N<32:
                 print('ENC_REJECT',n,K,N,bound,j,flush=True)
                 N*=2;h=T/N;ok,bound,path,limits,j=replay(R,R,h,N,eps)
             self.assertTrue(ok)

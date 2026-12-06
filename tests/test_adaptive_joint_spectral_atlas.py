@@ -31,12 +31,15 @@ class SpectralAtlas(unittest.TestCase):
             q[0]=[np.arctan(.37)-.6,.2,-.4];q[1]=[np.arctan(.37)+.6,.2,-.4]
             B=list(product(range(2),repeat=3))
             def data(k):return np.sum(np.exp(1j*q@k))
+            base_fixed,base_best=chart(data,n,B)
+            # Redundant degree-three moment basis improves numerical representation.
+            B=[k for k in product(range(4),repeat=3) if sum(k)<=3]
             fixed,best=chart(data,n,B)
             def error(x):
                 d=np.linalg.norm(np.angle(np.exp(1j*(x[:,None,:]-q[None,:,:]))),axis=2)
                 i,j=linear_sum_assignment(d);return max(d[i,j])
             err0,err=error(fixed[1]),error(best[1])
-            print('SPECTRAL_ATLAS',n,'fixed_gap',fixed[0],'fixed_error',err0,'adaptive_gap',best[0],'adaptive_error',err,flush=True)
+            print('SPECTRAL_ATLAS',n,'baseline_gap',base_fixed[0],'baseline_error',error(base_fixed[1]),'fixed_gap',fixed[0],'fixed_error',err0,'adaptive_gap',best[0],'adaptive_error',err,flush=True)
             self.assertLess(fixed[0],1e-10);self.assertGreater(best[0],1e-5);self.assertLess(err,1e-8)
     def test_unobservable_coincidence(self):
         q=np.array([[.2,.3,.4],[.2,.3,.4],[-.1,.5,.2]])

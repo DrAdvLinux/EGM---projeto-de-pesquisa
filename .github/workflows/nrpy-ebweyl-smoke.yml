@@ -1,44 +1,70 @@
-name: Public numerical relativity reference
+name: Public numerical relativity convergence and offline dependencies
 on:
   push:
     branches: [infra-nrpy-ebweyl-20261207]
 permissions:
   contents: read
 jobs:
-  reference:
+  wheelhouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: |
+          mkdir -p offline/wheels
+          python -m pip download --only-binary=:all: -d offline/wheels nrpy==2.2026.10
+          git clone https://github.com/robynlm/ebweyl.git
+          git -C ebweyl checkout b85735f419ae4a1bf4c9a4d0ce010eb3162c4c56
+          test "$(git -C ebweyl hash-object ebweyl.py)" = "1f4c73bdf947c053a6d4c0134da88efd9a122a0d"
+          cp ebweyl/ebweyl.py offline/
+          git -C ebweyl rev-parse HEAD > offline/ebweyl_commit.txt
+          (cd offline && find . -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/SHA256SUMS.txt)
+          cp /tmp/SHA256SUMS.txt offline/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: public-offline-dependencies
+          path: offline/
+          retention-days: 7
+  convergence:
+    strategy:
+      fail-fast: false
+      matrix:
+        factor: ['1.5','2.0']
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      OMP_NUM_THREADS: '2'
+      OMP_NUM_THREADS: '4'
     steps:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install
-        run: python -m pip install nrpy==2.2026.10 numpy
-      - name: Public binary black hole BSSN reference
+      - run: python -m pip install nrpy==2.2026.10 numpy
+      - name: Public binary convergence control
         run: |
           mkdir -p /tmp/nr-reference
           cd /tmp/nr-reference
           python -m nrpy.examples.two_blackholes_collide > generator.log 2>&1 || { tail -100 generator.log; exit 1; }
-          tail -40 generator.log
           cd project/two_blackholes_collide
-          make -j2 > build.log 2>&1 || { tail -100 build.log; exit 1; }
-          tail -5 build.log
-          ls -lh
-          cat *.par
-          timeout 180 ./two_blackholes_collide > run.log 2>&1 || { tail -c 4000 run.log; exit 1; }
-          tail -c 3000 run.log
-          find . -maxdepth 1 -type f -name 'out*' -printf '%f %s bytes\n'
-          for f in out0d*.txt; do if test -f "$f"; then head -5 "$f"; tail -5 "$f"; fi; done
-      - name: Retain public reference diagnostics
+          make -j4 > build.log 2>&1 || { tail -100 build.log; exit 1; }
+          timeout 420 ./two_blackholes_collide ${{ matrix.factor }} > run.log 2>&1 || { tail -c 3000 run.log; exit 1; }
+          python - <<'PY'
+          import glob,numpy as np
+          for f in glob.glob("out0d*.txt")+glob.glob("out3d-integrals*.txt"):
+              a=np.loadtxt(f,ndmin=2)
+              print(f, a.shape, "finite", np.all(np.isfinite(a)), "last", a[-1], "maxabs", np.max(abs(a),axis=0))
+              print(open(f).readline())
+              assert np.all(np.isfinite(a))
+          PY
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: nrpy-public-reference
+          name: public-binary-factor-${{ matrix.factor }}
           path: |
             /tmp/nr-reference/generator.log
             /tmp/nr-reference/project/two_blackholes_collide/*.par
             /tmp/nr-reference/project/two_blackholes_collide/*.log
             /tmp/nr-reference/project/two_blackholes_collide/out0d*.txt
+            /tmp/nr-reference/project/two_blackholes_collide/out3d-integrals*.txt
           retention-days: 7

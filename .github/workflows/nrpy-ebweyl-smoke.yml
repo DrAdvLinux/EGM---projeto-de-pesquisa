@@ -1,0 +1,38 @@
+name: Public scientific dependency smoke test
+on:
+  push:
+    branches: [infra-nrpy-ebweyl-20261207]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: NRPy install and import
+        run: |
+          python -m pip install nrpy==2.2026.10
+          python -c 'import nrpy; import importlib.metadata as m; print("NRPy", m.version("nrpy"), nrpy.__file__)'
+          python -m pip check
+      - name: EBWeyl install and import
+        run: |
+          git clone --depth 1 https://github.com/robynlm/ebweyl.git
+          cd ebweyl
+          git rev-parse HEAD
+          git hash-object ebweyl.py
+          test "$(git hash-object ebweyl.py)" = "1f4c73bdf947c053a6d4c0134da88efd9a122a0d"
+          python -c 'import numpy as np; import ebweyl as e; print(e.__file__); print("classes", e.Weyl, e.FiniteDifferencing); x=np.arange(10.,dtype=float); err=abs(e.fd4_centered(x,4,1.)-1.); print("derivative error",err); assert err<1e-12'
+      - name: NRPy generator
+        run: |
+          mkdir -p /tmp/nrpy-test
+          cd /tmp/nrpy-test
+          python -m nrpy.examples.wave_equation_cartesian
+          find . -name Makefile -print
+          mf="$(find . -name Makefile -print -quit)"
+          test -n "$mf"
+          make -C "$(dirname "$mf")" -j2

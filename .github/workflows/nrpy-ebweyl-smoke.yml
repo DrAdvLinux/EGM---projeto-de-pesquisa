@@ -1,4 +1,4 @@
-name: Public Einstein Toolkit TOV admission
+name: Public Einstein Toolkit TOV discovery
 on:
   push:
     branches: [infra-nrpy-ebweyl-20261207]
@@ -8,27 +8,30 @@ jobs:
   public-reference:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    env:
+      IMAGE: einsteintoolkit/et-notebook@sha256:3bdd9860d69aaa7b6c42f3ac5094772edb50587b5462744913257bbb1caebd66
     steps:
-      - name: Official public image
+      - run: |
+          timeout 420 docker pull "$IMAGE"
+          docker image inspect "$IMAGE" --format 'User={{.Config.User}} Workdir={{.Config.WorkingDir}} Entrypoint={{json .Config.Entrypoint}} Cmd={{json .Config.Cmd}}'
+      - name: Discover actual installation and run bounded reference
         run: |
-          df -h /
-          timeout 420 docker pull einsteintoolkit/et-notebook
-          docker image inspect einsteintoolkit/et-notebook --format '{{json .RepoDigests}}'
-      - name: Locate public executable and TOV parameters
-        run: |
-          docker run --rm --entrypoint /bin/bash einsteintoolkit/et-notebook -lc 'find /home /opt /usr/local -type f \( -name "cactus_sim" -o -iname "*tov*.par" \) 2>/dev/null | head -80'
-      - name: Short public TOV test if executable and input available
-        run: |
-          docker run --rm --entrypoint /bin/bash -e OMP_NUM_THREADS=2 einsteintoolkit/et-notebook -lc '
+          docker run --rm --entrypoint /bin/bash -e OMP_NUM_THREADS=2 "$IMAGE" -lc '
           set -eu
-          exe=$(find /home /opt /usr/local -type f -name cactus_sim 2>/dev/null | head -1)
-          par=$(find /home /opt /usr/local -type f -name tov.par 2>/dev/null | head -1)
-          test -n "$exe" && test -n "$par"
-          echo "$exe $par"
+          pwd
+          ls -la /
+          find / -xdev -type f \( -name "cactus_*" -o -iname "*tov*.par" -o -iname "*tutorial*.ipynb" \) 2>/dev/null > /tmp/locations || true
+          head -100 /tmp/locations
+          exe=$(grep -E "/cactus_(sim|et|etk)$" /tmp/locations | head -1 || true)
+          par=$(grep -iE "/(tov|tov-mclachlan|tovstar)\.par$" /tmp/locations | head -1 || true)
+          if [ -z "$par" ]; then par=$(grep -iE "/[^/]*tov[^/]*\.par$" /tmp/locations | head -1 || true); fi
+          if [ -z "$exe" ] || [ -z "$par" ]; then echo "Compiled executable or public parfile not located"; exit 3; fi
+          echo "EXE=$exe PAR=$par"
           mkdir -p /tmp/tov-reference
           cd /tmp/tov-reference
           sed -E "/^[[:space:]]*Cactus::cctk_itlast[[:space:]]*=/Id" "$par" > reference.par
           printf "\nCactus::cctk_itlast = 8\n" >> reference.par
+          head -80 reference.par
           timeout 120 "$exe" reference.par
           find . -type f | head -60
           '
